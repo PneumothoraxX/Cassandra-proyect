@@ -1,0 +1,72 @@
+services:
+  # --- NODO 1 DE CASSANDRA (SEED) ---
+  cassandra-1:
+    image: cassandra:latest
+    container_name: cassandra-1
+    environment:
+      - CASSANDRA_CLUSTER_NAME=IoTCluster
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_DC=datacenter1
+      - CASSANDRA_LISTEN_ADDRESS=cassandra-1
+      - CASSANDRA_BROADCAST_ADDRESS=cassandra-1
+    networks:
+      - iot-network
+    healthcheck:
+      test: ["CMD", "cqlsh", "-e", "describe keyspaces"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  # --- NODO 2 DE CASSANDRA ---
+  cassandra-2:
+    image: cassandra:latest
+    container_name: cassandra-2
+    environment:
+      - CASSANDRA_SEEDS=cassandra-1  # Se une al nodo 1
+      - CASSANDRA_CLUSTER_NAME=IoTCluster
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_DC=datacenter1
+      - CASSANDRA_LISTEN_ADDRESS=cassandra-2
+      - CASSANDRA_BROADCAST_ADDRESS=cassandra-2
+    depends_on:
+      cassandra-1:
+        condition: service_healthy # Espera a que el 1 esté listo
+    networks:
+      - iot-network 
+    healthcheck:
+      test: ["CMD", "cqlsh", "-e", "describe keyspaces"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      
+  # Servicio 1: La API (Servidor)
+  iot-api:
+    build: ./api
+    container_name: iot-api
+    depends_on:
+      cassandra-1:
+        condition: service_healthy
+    networks:
+      - iot-network
+    healthcheck:
+      # Intenta acceder a la ruta raíz "/" que definiste en tu código
+      test: ["CMD", "curl", "-f", "http://localhost:8000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      #start_period: 5s
+
+  # Servicio 2: El Sensor (Cliente)
+  iot-sensor:
+    build: ./sensor
+    container_name: iot-sensor
+    depends_on:
+      iot-api:
+        condition: service_healthy
+    networks:
+      - iot-network
+
+# Creamos una red para que se vean entre ellos
+networks:
+  iot-network:
+    driver: bridge
